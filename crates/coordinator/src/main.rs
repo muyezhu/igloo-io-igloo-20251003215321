@@ -18,7 +18,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let svc = MyCoordinatorService { cluster };
     let igloo_flight_sql_service_instance = IglooFlightSqlService {}; // Assuming a simple struct instantiation for now
                                                                       // Start gRPC server with graceful shutdown
-    println!("Coordinator listening on {}", addr);
+    println!("Coordinator listening on {addr}");
     Server::builder()
         .add_service(CoordinatorServiceServer::new(svc)) // Existing service
         .add_service(FlightServiceServer::new(igloo_flight_sql_service_instance)) // New Flight SQL service

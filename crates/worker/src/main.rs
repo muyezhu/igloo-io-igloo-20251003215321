@@ -19,9 +19,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Register with coordinator
     let mut client = CoordinatorServiceClient::connect(coordinator_addr.clone()).await?;
-    let info = WorkerInfo { id: worker_id.clone(), address: format!("{}", worker_addr) };
+    let info = WorkerInfo { id: worker_id.clone(), address: format!("{worker_addr}") };
     let _ = client.register_worker(info).await?;
-    println!("Worker registered with coordinator at {}", coordinator_addr);
+    println!("Worker registered with coordinator at {coordinator_addr}");
 
     // Spawn heartbeat task
     let mut client2 = CoordinatorServiceClient::connect(coordinator_addr).await?;
@@ -33,7 +33,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 timestamp: chrono::Utc::now().timestamp(),
             };
             if let Err(e) = client2.send_heartbeat(heartbeat).await {
-                eprintln!("Failed to send heartbeat: {}", e);
+                eprintln!("Failed to send heartbeat: {e}");
                 // Optionally, implement retry/backoff here
             }
             sleep(Duration::from_secs(5)).await;
