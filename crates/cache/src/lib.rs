@@ -1,68 +1,87 @@
-//! Cache crate
-//!
-//! Provides caching primitives and implementations for Igloo components.
-//!
-//! # Example
-//! ```rust
-//! use igloo_cache::InMemoryCache;
-//! let mut cache = InMemoryCache::new();
-//! cache.set("key", "value");
-//! assert_eq!(cache.get("key").unwrap(), "value");
-//! ```
-//!
-//! # TODO
-//! Implement cache logic
-
-use igloo_common::Error;
 use std::collections::HashMap;
-use tracing::{info, warn};
 
-/// Configuration for the cache.
-#[derive(Debug, Clone, Default)]
-pub struct CacheConfig {
-    pub capacity: Option<usize>,
-    // Add more config options as needed
-}
+use arrow::record_batch::RecordBatch;
+use tokio::sync::RwLock;
 
-/// An in-memory cache for demonstration purposes.
-#[cfg(feature = "in-memory")]
+/// Thread-safe in-memory cache for [`RecordBatch`] collections.
 #[derive(Default)]
-pub struct InMemoryCache {
-    store: HashMap<String, String>,
+pub struct Cache {
+    store: RwLock<HashMap<String, Vec<RecordBatch>>>,
 }
 
-#[cfg(feature = "in-memory")]
-impl InMemoryCache {
-    /// Create a new in-memory cache.
+impl Cache {
+    /// Creates a new [`Cache`].
     pub fn new() -> Self {
-        info!("Creating new InMemoryCache");
-        Self { store: HashMap::new() }
-    }
-    /// Set a value in the cache.
-    pub fn set(&mut self, key: &str, value: &str) {
-        info!(key = %key, "Setting value in cache");
-        self.store.insert(key.to_string(), value.to_string());
-    }
-    /// Get a value from the cache, or return an error if not found.
-    pub fn get(&self, key: &str) -> Result<&String, Error> {
-        if let Some(val) = self.store.get(key) {
-            info!(key = %key, "Cache hit");
-            Ok(val)
-        } else {
-            warn!(key = %key, "Cache miss");
-            Err(Error::new("Key not found"))
+        Self {
+            store: RwLock::new(HashMap::new()),
         }
+    }
+
+    /// Retrieves the [`RecordBatch`]es stored for the provided key, if any.
+    pub async fn get(&self, key: &str) -> Option<Vec<RecordBatch>> {
+        let guard = self.store.read().await;
+        guard.get(key).cloned()
+    }
+
+    /// Stores the [`RecordBatch`]es under the provided key, replacing any existing value.
+    pub async fn put(&self, key: String, value: Vec<RecordBatch>) {
+        let mut guard = self.store.write().await;
+        guard.insert(key, value);
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use arrow::array::{Int32Array, StringArray};
+    use arrow::datatypes::{DataType, Field, Schema};
+
     use super::*;
-    #[test]
-    #[cfg(feature = "in-memory")]
-    fn test_in_memory_cache_set_get() {
-        let mut cache = InMemoryCache::new();
-        cache.set("key", "value");
-        assert_eq!(cache.get("key").unwrap(), "value");
+
+    fn sample_record_batch() -> RecordBatch {
+        let schema = Arc::new(Schema::new(vec![
+            Field::new("id", DataType::Int32, false),
+            Field::new("name", DataType::Utf8, false),
+        ]));
+
+        let ids = Arc::new(Int32Array::from(vec![1, 2, 3]));
+        let names = Arc::new(StringArray::from(vec!["a", "b", "c"]));
+
+        RecordBatch::try_new(schema, vec![ids, names]).expect("failed to create record batch")
+    }
+
+    #[tokio::test]
+    async fn test_put_and_get() {
+        let cache = Cache::new();
+        let batch = sample_record_batch();
+
+        cache.put("users".to_string(), vec![batch.clone()]).await;
+
+        let retrieved = cache.get("users").await.expect("cache miss");
+        assert_eq!(retrieved.len(), 1);
+        assert_eq!(retrieved[0], batch);
+
+        assert!(cache.get("missing").await.is_none());
+    }
+
+    #[tokio::test]
+    async fn test_thread_safety() {
+        let cache = Arc::new(Cache::new());
+        let mut handles = Vec::new();
+
+        for i in 0..10 {
+            let cache = Arc::clone(&cache);
+            let batch = sample_record_batch();
+            handles.push(tokio::spawn(async move {
+                let key = format!("key-{}", i % 5);
+                cache.put(key.clone(), vec![batch.clone()]).await;
+                let _ = cache.get(&key).await;
+            }));
+        }
+
+        for handle in handles {
+            handle.await.expect("task panicked");
+        }
     }
 }

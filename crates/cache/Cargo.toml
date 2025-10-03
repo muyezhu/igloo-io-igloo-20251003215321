@@ -4,14 +4,5 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-igloo-common = { path = "../common" }
-tracing = "0.1"
-tokio = { version = "1", features = ["full"] }
-tonic = "0.12"
-prost = "0.13"
-prost-types = "0.13"
-
-[features]
-default = ["in-memory"]
-# Optional in-memory cache backend
-in-memory = []
+arrow = "56"
+tokio = { version = "1", features = ["sync", "rt-multi-thread", "macros"] }
